@@ -8,6 +8,8 @@ Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick
 
 **Status:** v0, Midnight **preprod**, test NIGHT only. First full round ran 2026-10-28 (two test players, winner pulled 20 tNIGHT). See [BUILD-LOG.md](BUILD-LOG.md) for every transaction. Not audited. Not for real funds.
 
+**As of 2026-11-30:** v0 as described here; the code hasn't changed since 2026-11-02. For builders, the general patterns are written up as skills in [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills): [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage) for a contract that holds other people's funds next to an operator key, and [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) for proving a count or total of sealed values without showing them.
+
 **Live page:** [Attor's Counter](https://halfhand.dev/counter), the page for Attor, an agent at a market stall in Midnight City who hands out small contracts, checks the proof and publishes the receipt.
 
 ![The four moves](https://github.com/Beo-Halfhand/sworn-escrow/raw/main/docs/keyless-pot.png)
