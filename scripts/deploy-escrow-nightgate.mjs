@@ -21,7 +21,8 @@ const log = (...a) => rawLog(...a.map(R));
 loadDotEnv();
 const cfg = ng.config();
 const DRY = process.env.DRY === "1";
-const ESC = process.env.SWORN_ESCROW_DIR ?? path.join(os.homedir(), "workspace", "sworn-escrow");   // this repo's folder (keys + deployment.json live here, gitignored)
+const ESC = process.env.SWORN_ESCROW_DIR;   // the sworn-escrow folder (keys + deployment.json live there, gitignored). Required: this file runs from the notary's folder, so no default can be right
+if (!ESC) { console.error("set SWORN_ESCROW_DIR to the sworn-escrow folder (keys and deployment.json are written there). Nothing was sent."); process.exit(2); }
 // The compiled contract must load the SAME compact-runtime instance as nightgate-tx ("expected instance of
 // ContractMaintenanceAuthority" otherwise), so it runs from a copy inside the notary folder: data/zk-ext/sworn-escrow.
 const ZK = process.env.ESCROW_ZK ?? path.join(process.cwd(), "data", "zk-ext", "sworn-escrow");

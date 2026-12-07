@@ -28,7 +28,8 @@ const R = (s) => String(s).replace(/project_id=[^&\s"']+/g, "project_id=***").re
 const log = (...a) => rawLog(...a.map(R));
 loadDotEnv();
 const cfg = ng.config();
-const ESC = process.env.SWORN_ESCROW_DIR ?? path.join(os.homedir(), "workspace", "sworn-escrow");   // this repo's folder (keys + deployment.json live here, gitignored)
+const ESC = process.env.SWORN_ESCROW_DIR;   // the sworn-escrow folder (keys + deployment.json live there, gitignored). Required: this file runs from the notary's folder, so no default can be right
+if (!ESC) { console.error("set SWORN_ESCROW_DIR to the sworn-escrow folder (keys and deployment.json are written there). Nothing was sent."); process.exit(2); }
 const ZK = process.env.ESCROW_ZK ?? path.join(process.cwd(), "data", "zk-ext", "sworn-escrow");
 const WSTATE = path.join(ESC, ".ng-wallet-state.json"), DEPLOY = path.join(ESC, "deployment.json"), PLAYERS = path.join(ESC, ".players-ng");
 const [mode = "state", ...args] = process.argv.slice(2);

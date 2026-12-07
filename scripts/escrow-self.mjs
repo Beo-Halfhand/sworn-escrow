@@ -1,4 +1,4 @@
-// sworn-escrow, SELF-FUNDED path (no NIGHTGATE): this wallet pays its own DUST fees. Vision 2026-11-01.
+// sworn-escrow, SELF-FUNDED path (no NIGHTGATE): this wallet pays its own DUST fees. 2026-11-01.
 // A copy of scripts/escrow.mjs (10-28) with the changes it needs to work against the Blockfrost preprod node the way escrow-ng and the
 // notary do. escrow.mjs itself is unchanged.
 //   1. Endpoints come from the shell or halfhand-notary/.env (NIGHTGATE_NODE_URL / NIGHTGATE_INDEXER_*, see endpoints.mjs) and are never

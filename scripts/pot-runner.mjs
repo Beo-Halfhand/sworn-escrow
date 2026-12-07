@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * pot-runner v1 (DRAFT): one sworn-escrow round, end to end. Vision 2026-11-01.
+ * pot-runner v1 (DRAFT): one sworn-escrow round, end to end. 2026-11-01.
  *
  *   deploy (or attach) → entries close at the pot's closeTime → race result from the fōmz board mirror
  *   → settle <winner> → reveal (local winners) → claim      or      cancel → refund (every local ticket)
@@ -16,7 +16,7 @@
  *   - One runner per repo (logs/pot-runner.lock). All output is masked (mask-stdio.mjs).
  *     The run log goes to logs/pot-runner-<UTC>.log (gitignored).
  *
- * Usage (from ~/workspace/sworn-escrow)
+ * Usage (from this repo's folder)
  *   node scripts/pot-runner.mjs --path self|ng --pot <file> [--deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>]
  *                               [--race <raceId>] [--players a,b] [--players-dir <dir>]
  *   DRY=1 …                                prints every step and sends nothing: no child process runs, waits are skipped
@@ -26,10 +26,10 @@
  *
  * --path self  scripts/escrow-self.mjs in this repo (own wallet pays DUST). POT_FILE=<pot>, PLAYERS_DIR (default .players-self).
  * --path ng    escrow-ng.mjs in NOTARY_REFS_DIR, run from NOTARY_DIR (NIGHTGATE sponsors; enter/claim self-funded there).
- *              NOTARY_DIR defaults to ~/workspace/halfhand-notary, NOTARY_REFS_DIR to its references/ folder.
+ *              NOTARY_DIR is required for --path ng (no default); NOTARY_REFS_DIR defaults to its references/ folder.
  *              escrow-ng only knows deployment.json and .players-ng, so --pot must be deployment.json.
  *              An ng deploy (deploy-escrow-nightgate.mjs) writes deployment.json, so the runner refuses it while that file exists.
- * Board: BOARD (default the vault mirror vision/pig-laps/fomz-board/latest.json).
+ * Board: BOARD, required: the path to your copy of the race board's latest.json (no default).
  *   Race = --race, else the first race whose gate time is between the pot's close and settleBy.
  *   Winner = the single eligible place-1 result. A cancelled race, no single winner, or no result by settleBy − VERDICT_CUTOFF_MIN
  *   (default 12) → cancel.
@@ -43,9 +43,10 @@ import { homedir } from "node:os";
 import { join, resolve, basename } from "node:path";
 
 const ESC = resolve(new URL("..", import.meta.url).pathname);
-const NOTARY = process.env.NOTARY_DIR ?? join(homedir(), "workspace", "halfhand-notary");
-const NOTARY_REFS = resolve(process.env.NOTARY_REFS_DIR ?? join(NOTARY, "references"));   // where escrow-ng.mjs and deploy-escrow-nightgate.mjs live
-const BOARD = process.env.BOARD ?? join(homedir(), "Library/CloudStorage/Dropbox/Zion/vision/pig-laps/fomz-board/latest.json");
+// 12-07: no defaults built from the home folder (they named a private folder layout in a public repo). Set them.
+const NOTARY = process.env.NOTARY_DIR || null;
+const NOTARY_REFS = NOTARY ? resolve(process.env.NOTARY_REFS_DIR ?? join(NOTARY, "references")) : null;   // where escrow-ng.mjs and deploy-escrow-nightgate.mjs live
+const BOARD = process.env.BOARD || null;
 const DRY = process.env.DRY === "1";
 const MAX_TRIES = Number(process.env.MAX_TRIES ?? 2);
 const MARGIN_MS = 60_000;                                            // block time lags the wall clock
@@ -57,6 +58,8 @@ const argv = process.argv.slice(2);
 const opt = (n) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined; };
 const usage = (why) => { console.error(`${why}\nusage: node scripts/pot-runner.mjs --path self|ng --pot <file> [--deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>] [--race <id>] [--players a,b] [--players-dir <dir>] [--state-file <fixture>]`); process.exit(2); };
 const PATH = opt("path"); if (!["self", "ng"].includes(PATH)) usage("--path self|ng is required");
+if (!BOARD) usage("BOARD is required: the path to your copy of the race board's latest.json. Nothing was sent.");
+if (PATH === "ng" && !NOTARY) usage("--path ng needs NOTARY_DIR: the folder escrow-ng.mjs runs from. Nothing was sent.");
 const POT = resolve(ESC, opt("pot") ?? (PATH === "ng" ? "deployment.json" : "")); if (!opt("pot") && PATH === "self") usage("--pot <file> is required for --path self");
 const di = argv.indexOf("--deploy"); const DEPLOY = di >= 0 ? argv.slice(di + 1, di + 5) : null;
 const RACE = opt("race"), ONLY = opt("players")?.split(",").filter(Boolean), FIXTURE = opt("state-file");
