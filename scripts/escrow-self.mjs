@@ -19,7 +19,7 @@
 //      deploy refuses to overwrite any existing file and refuses deployment.json.
 //   8. All output goes through mask-stdio.mjs. Library RPC-CORE lines print the node URL with its project_id.
 //   9. New modes: endpoints and balance. Both are read-only and send nothing.
-// Usage (from ~/workspace/sworn-escrow):
+// Usage (from <repo>):
 //   node scripts/escrow-self.mjs endpoints        which variable each endpoint comes from (names + host only)
 //   node scripts/escrow-self.mjs balance          sync the fee wallet; print tNIGHT + DUST (raw) and DUST registration; send nothing
 //   POT_FILE=deployment.self-X.json node scripts/escrow-self.mjs deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>
