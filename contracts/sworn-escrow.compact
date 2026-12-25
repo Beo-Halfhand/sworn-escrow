@@ -2,16 +2,16 @@ pragma language_version 0.23;
 
 import CompactStandardLibrary;
 
-// sworn-escrow v0 — a pot that nobody holds the keys to.
+// sworn-escrow v0: a test pot, held by the contract. Each deployed pot has one upgrade key: see the README.
 // Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick. The contract itself holds
 // the pot. After the close, the judge posts the winning pick. Winners reveal (pick + salt must match what they
 // sealed) and then pull their share with claim(): the contract pays them straight from its own balance.
-// Nobody — not the deployer, not the judge — has a circuit that sends the pot anywhere else.
+// No circuit sends the pot anywhere else. A judge who also played could post its own pick: you trust the judge.
 // Refunds (each player pulls their own stake back) if: the judge cancels, the judge never settles by settleBy,
 // or nobody reveals the winning pick by claimFrom.
 // v0 limits (on purpose): unshielded NIGHT, so stakes and payouts are visible on chain; picks stay sealed until
 // reveal. Rounding dust (< one unit per winner) stays in the contract. The judge is trusted to report the result
-// — its verdict is anchored off-chain (NIGHTGATE) so it can be checked, not changed.
+// — its verdict is anchored off-chain (NIGHTGATE) so it can be checked.
 
 export enum Phase { open, settled, cancelled }
 

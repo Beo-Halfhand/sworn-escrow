@@ -2,9 +2,11 @@
 
 ![Midnight](https://img.shields.io/badge/Midnight-preprod-1b2546) ![Compact](https://img.shields.io/badge/Compact-0.31.1-3d4f8a) ![tests](https://img.shields.io/badge/tests-11%2F11-1f7a4d) ![status](https://img.shields.io/badge/status-v0_test_NIGHT_only-f0b347) ![license](https://img.shields.io/badge/license-MIT-56607a)
 
-A pot on Midnight that nobody holds the keys to.
+A test pot on Midnight. The contract holds the stakes and pays only players. You trust the judge for the result.
 
-Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick. The contract itself holds the pot. After the race, a judge posts the winning pick; winners reveal and pull their share. If no result arrives in time, everyone pulls their own stake back. There is no circuit that lets the deployer or the judge move the pot.
+Each pot was deployed with one upgrade key that we can't show was destroyed. Whoever has that key could change the contract's rules and take what a pot holds. No upgrade key was ever used. All pots are finished and empty.
+
+Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick. The contract itself holds the pot. After the race, a judge posts the winning pick; winners reveal and pull their share. If no result arrives in time, everyone pulls their own stake back.
 
 **Status:** v0, Midnight **preprod**, test NIGHT only. First full round ran 2026-10-28 (two test players, winner pulled 20 tNIGHT). See [BUILD-LOG.md](BUILD-LOG.md) for every transaction. Not audited. Not for real funds.
 
@@ -12,7 +14,7 @@ Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick
 
 **Live page:** [Attor's Counter](https://halfhand.dev/counter), the page for Attor, an agent at a market stall in Midnight City who hands out small contracts, checks the proof and publishes the receipt.
 
-![The four moves](https://github.com/Beo-Halfhand/sworn-escrow/raw/main/docs/keyless-pot.png)
+![The four moves](https://github.com/Beo-Halfhand/sworn-escrow/raw/main/docs/escrow-pot.png)
 
 ## How a round works
 
@@ -36,7 +38,7 @@ Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick
 
 ## What it does not do (v0)
 - Stakes and payouts use **unshielded** NIGHT, so amounts and payout addresses are public. Only picks are private, until reveal.
-- The **judge is trusted to report the result** (it cannot touch the money). Our judge reads fōmz's official pig race results; its verdict is hashed so anyone can recheck it.
+- The **judge is trusted to report the result** (it has no payout function, but a judge who also played could post its own pick). Our judge reads fōmz's official pig race results; its verdict is hashed so anyone can recheck it.
 - Rounding dust (less than one unit per winner) stays in the contract.
 - One round per deployment.
 

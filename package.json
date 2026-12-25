@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A keyless pot on Midnight: sealed picks, a judge's result, pull-based claims. Test NIGHT on preprod.",
+  "description": "An escrow pot on Midnight: sealed picks, a judge's result, winners claim their share. tNIGHT on Preprod.",
   "engines": {
     "node": ">=22 <25"
   },
