@@ -2,6 +2,10 @@
 
 ![Midnight](https://img.shields.io/badge/Midnight-preprod-1b2546) ![Compact](https://img.shields.io/badge/Compact-0.31.1-3d4f8a) ![tests](https://img.shields.io/badge/tests-11%2F11-1f7a4d) ![status](https://img.shields.io/badge/status-v0_test_NIGHT_only-f0b347) ![license](https://img.shields.io/badge/license-MIT-56607a)
 
+> **You can't deploy this today.** I built it in October 2026 for Midnight's ledger 8 (Compact 0.31.1, Midnight.js 4.1.1). Midnight has moved to ledger 9 since then, and its networks refuse a new pot made with this code. It ran on Midnight Preprod on October 28, October 30 and November 1, 2026, and not since. I'm moving it to ledger 9, and the new version will come to this repo. Until then you can read it and run its tests, but don't start your own pot from it.
+>
+> The tests need the old compiler: `npm install`, `compact update --no-set-default 0.31.1`, `compact compile +0.31.1 contracts/sworn-escrow.compact contracts/managed/sworn-escrow`, then `npm test`.
+
 A test pot on Midnight. The contract holds the stakes and pays only players. You trust the judge for the result.
 
 Each pot was deployed with one upgrade key that we can't show was destroyed. Whoever has that key could change the contract's rules and take what a pot holds. No upgrade key was ever used. All pots are finished and empty.
