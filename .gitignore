@@ -1,6 +1,7 @@
 node_modules/
 contracts/managed/
 .wallet-state.json
+.wallet-state.*.json*
 .ng-wallet-state.json
 .judge-key
 .ps-password

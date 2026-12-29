@@ -1,23 +1,25 @@
 /**
- * In-memory private-state provider — 2026-11-01. Same shape as @odatano/contract-kit's InMemoryPrivateStateProvider,
- * which nightgate-tx (escrow-ng) uses. Nothing is written to disk, so there is no password.
- * sworn-escrow keeps no private state between calls: every call gets its sk from .judge-key or the ticket file.
+ * In-memory private state for Midnight.js 6: records are kept per contract address. Nothing is written to disk, so there is no password.
+ * sworn-escrow keeps no private state between calls: every call gets its sk from .judge-key or the ticket file. A deploy also stores
+ * the pot's upgrade key here, and it is gone when the process ends.
  */
-export class InMemoryPrivateStateProvider {
-  states = new Map();
-  signingKeys = new Map();
-  contractAddress = undefined;
-  setContractAddress(address) { this.contractAddress = address; }
-  async set(id, state) { this.states.set(id, state); }
-  async get(id) { return this.states.has(id) ? this.states.get(id) : null; }
-  async remove(id) { this.states.delete(id); }
-  async clear() { this.states.clear(); }
-  async setSigningKey(address, key) { this.signingKeys.set(address, key); }
-  async getSigningKey(address) { return this.signingKeys.has(address) ? this.signingKeys.get(address) : null; }
-  async removeSigningKey(address) { this.signingKeys.delete(address); }
-  async clearSigningKeys() { this.signingKeys.clear(); }
-  async exportPrivateStates() { return { privateStates: {}, contractStates: {} }; }
-  async importPrivateStates() { return { imported: [], skipped: [], errors: [] }; }
-  async exportSigningKeys() { return { signingKeys: {} }; }
-  async importSigningKeys() { return { imported: [], skipped: [], errors: [] }; }
+export function memoryPrivateState() {
+  const records = new Map(), signing = new Map(), norm = (a) => String(a).toLowerCase();
+  return {
+    forContract(address) {
+      const pre = `${norm(address)}:`;
+      return {
+        contractAddress: address,
+        set: async (id, state) => { records.set(pre + id, state); },
+        get: async (id) => records.get(pre + id) ?? null,
+        remove: async (id) => { records.delete(pre + id); },
+        clear: async () => { for (const k of [...records.keys()]) if (k.startsWith(pre)) records.delete(k); },
+      };
+    },
+    clearAll: async () => { records.clear(); },
+    setSigningKey: async (address, key) => { signing.set(norm(address), key); },
+    getSigningKey: async (address) => signing.get(norm(address)) ?? null,
+    removeSigningKey: async (address) => { signing.delete(norm(address)); },
+    clearSigningKeys: async () => { signing.clear(); },
+  };
 }

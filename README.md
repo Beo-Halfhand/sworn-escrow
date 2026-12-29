@@ -1,16 +1,19 @@
 # sworn-escrow
 
-![Midnight](https://img.shields.io/badge/Midnight-preprod-1b2546) ![Compact](https://img.shields.io/badge/Compact-0.31.1-3d4f8a) ![tests](https://img.shields.io/badge/tests-11%2F11-1f7a4d) ![status](https://img.shields.io/badge/status-v0_test_NIGHT_only-f0b347) ![license](https://img.shields.io/badge/license-MIT-56607a)
+![Midnight](https://img.shields.io/badge/Midnight-ledger_9-1b2546) ![Compact](https://img.shields.io/badge/Compact-0.37.0-3d4f8a) ![tests](https://img.shields.io/badge/tests-19%2F19-1f7a4d) ![status](https://img.shields.io/badge/status-v0_test_NIGHT_only-f0b347) ![license](https://img.shields.io/badge/license-MIT-56607a)
 
 A test pot on Midnight. The contract holds the stakes and pays only players. You trust the judge for the result.
 
-Each pot was deployed with one upgrade key that we can't show was destroyed. Whoever has that key could change the contract's rules and take what a pot holds. No upgrade key was ever used. All pots are finished and empty.
+Each pot is deployed with one upgrade key. Whoever has that key can change the contract's rules and take what a pot holds. The script makes the key, keeps it in memory only and never shows it, but nobody can check that from outside. Our October and November pots were made the same way: we can't show that their keys were destroyed. None of those keys was ever used, and all those pots are finished and empty.
 
 Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick. The contract itself holds the pot. After the race, a judge posts the winning pick; winners reveal and pull their share. If no result arrives in time, everyone pulls their own stake back.
 
-**Status:** v0, Midnight **preprod**, test NIGHT only. First full round ran 2026-10-28 (two test players, winner pulled 20 tNIGHT). See [BUILD-LOG.md](BUILD-LOG.md) for every transaction. Not audited. Not for real funds.
+**Status:** test NIGHT only. Not audited. Not for real funds.
 
-**As of 2026-11-30:** v0 as described here; the code hasn't changed since 2026-11-02. For builders, the general patterns are written up as skills in [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills): [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage) for a contract that holds other people's funds next to an operator key, and [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) for proving a count or total of sealed values without showing them.
+- **October and November 2026:** the first version ran on Midnight Preprod on October 28, October 30 and November 1, on ledger 8. In the first full round two test players took part, and the winner pulled 20 tNIGHT. [BUILD-LOG.md](BUILD-LOG.md) has every transaction.
+- **December 29, 2026:** moved to ledger 9 (Compact 0.37.0, Midnight.js 6.0.0). The contract's rules are the same; only its language version changed. Two whole rounds ran on a local test chain with the versions Preprod uses. **This version hasn't run on Preprod yet.**
+
+For builders, the general patterns are written up as skills in [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills): [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage) for a contract that holds other people's funds next to an operator key, and [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) for proving a count or total of sealed values without showing them.
 
 **Live page:** [Attor's Counter](https://halfhand.dev/counter), the page for Attor, an agent at a market stall in Midnight City who hands out small contracts, checks the proof and publishes the receipt.
 
@@ -43,34 +46,35 @@ Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick
 - One round per deployment.
 
 ## Build and test
-Compact **0.31.1** (`.compact-version`). Node 22 or 24.
+You need Node 22.15 or newer and the Compact compiler **0.37.0**. This installs that version next to the one you have and doesn't change your default:
 ```bash
-npm install && npm run compile && npm test
+compact update --no-set-default 0.37.0
+npm ci && npm run compile && npm test
 ```
-11 tests run every circuit in the Compact simulator (no network): a full round, sealed picks, double and late entries, only the judge can settle (not even the deployer), settle windows, cancel refunds, a judge that never posts, nobody revealing, a revealed winner blocking refunds, bad reveals and early claims, and rounding.
+19 tests run every circuit in the Compact simulator, with no network: a full round, sealed picks, double and late entries, only the judge can settle (not even the deployer), one decision per round, settle windows, cancel refunds, a judge that never posts, nobody revealing, a revealed winner blocking refunds, bad reveals and early claims, who gets paid, and rounding.
 
-## Running a round on preprod
+`npm run test:faults` checks the tests themselves. It takes one rule out of the contract at a time (44 faults) and runs the tests against each; every fault has to make a test fail. It takes under a minute.
 
-Two ways to submit transactions. The NIGHTGATE path ran the first round (10-28). The self-funded path ran a full enter, cancel and refund round with no gateway on 11-01 (see [BUILD-LOG.md](BUILD-LOG.md)).
+| | |
+|---|---|
+| Compact | 0.37.0 (language 0.29.0), compact-runtime 0.22.0 |
+| Midnight.js | 6.0.0 |
+| Wallet SDK | 2.0.1 |
+| Proof server | 9.0.2 |
 
-**A. Through NIGHTGATE** (fees sponsored by ODATANO's NIGHTGATE; you need your own NIGHTGATE access)
-1. Clone a NIGHTGATE notary (we used [maxalexweber1/AGENT_MS](https://github.com/maxalexweber1/AGENT_MS)), set up its `.env` per its README, and copy `scripts/deploy-escrow-nightgate.mjs`, `scripts/escrow-ng.mjs` and `scripts/ng-address.mjs` into its `references/` folder.
-2. Compile this repo, then copy `contracts/managed/sworn-escrow` into the notary's `data/zk-ext/` (the contract must load the same compact-runtime as nightgate-tx).
-3. Set `SWORN_ESCROW_DIR` to this repo's folder. The judge key, player keys and `deployment.json` are written there; all are gitignored.
-4. Deploy: `node references/deploy-escrow-nightgate.mjs <stake> <closeISO> <settleByISO> <claimFromISO>` (`DRY=1` builds without submitting).
-5. Get the wallet's address with `node references/ng-address.mjs`, fund it with test NIGHT from the preprod faucet, sync once (`escrow-ng.mjs sync`), and register its NIGHT for DUST once (`escrow-ng.mjs dust`).
-6. Play: `escrow-ng.mjs enter <player> <racer>`, then `settle <racer>` (judge), `reveal <player>`, `claim <player>`, or `refund <player>`. `escrow-ng.mjs state` prints the pot's public ledger.
+Check Midnight's [support matrix](https://docs.midnight.network/relnotes/support-matrix) before you start: these versions belong together. You can't play a pot from the October version with this one: its circuits have other keys.
 
-NIGHTGATE currently won't sponsor a call that also moves the caller's own NIGHT, so `enter` and `claim` pay their own fee in DUST from the wallet; the others are sponsored.
+## Running a round
 
-**B. Self-funded, no gateway** (`scripts/escrow-self.mjs`): your own wallet pays its DUST fees and submits through your own preprod node. Proven on 2026-11-01 (pot `f15bc06d…`: deploy, enter, cancel, refund; receipts in [BUILD-LOG.md](BUILD-LOG.md)).
+`scripts/escrow-self.mjs` runs a round step by step. Your own wallet pays the fees in DUST and submits through the node you name.
 
-Needs: the compiled contract (`npm run compile`), a proof server (default `127.0.0.1:6300`, or `MIDNIGHT_PROOF_SERVER`), a wallet seed file (`DEPLOY_SEED_FILE`) with test NIGHT whose NIGHT is registered for DUST, and a preprod node and indexer of your own (a hosted one with its access token in the URL works).
+You need the compiled contract (`npm run compile`), a proof server 9.0.2, a file with your **test** wallet's seed (64 hex characters) that holds test NIGHT registered for DUST, and a node and an indexer. Midnight switched off its own open node and indexer for Preprod on October 9, 2026; its [guide](https://docs.midnight.network/guides/networks-and-environments) says who runs them now (you need a token). Preview still has open ones.
 
-1. **Endpoints from the environment.** Set `MIDNIGHT_NODE_WS` (`wss://…`), `MIDNIGHT_INDEXER` (`https://…`) and `MIDNIGHT_INDEXER_WS` (`wss://…`) in the shell. The names `NIGHTGATE_NODE_URL`, `NIGHTGATE_INDEXER_HTTP_URL` and `NIGHTGATE_INDEXER_WS_URL` also work, in the shell or in an env file named by `ENDPOINTS_ENV` (only those three names are read from it). There is **no built-in node**: with nothing set the script stops and says which variable is missing. Values are never printed; `node scripts/escrow-self.mjs endpoints` shows only which variable each one came from and the host.
-2. **Check without sending anything.** `node scripts/escrow-self.mjs balance` syncs the fee wallet and prints tNIGHT, DUST and the DUST registration (`state` and `endpoints` are read-only too).
-3. **Pot and tickets.** `POT_FILE` (default `deployment.self.json`) is where the pot's address and deadlines go; `PLAYERS_DIR` (default `.players-self`) holds one ticket file per player. `deploy` never overwrites an existing pot file. Both, and the judge key `.judge-key`, are gitignored.
-4. **Run a round**, from this repo's folder:
+1. **Say where things are.** Set `MIDNIGHT_NODE_WS` (`wss://…`), `MIDNIGHT_INDEXER` (`https://…`), `MIDNIGHT_INDEXER_WS` (`wss://…`) and `DEPLOY_SEED_FILE` in the shell. The proof server is `http://127.0.0.1:6300` unless `MIDNIGHT_PROOF_SERVER` says otherwise. The network is Preprod; `MIDNIGHT_NETWORK=preview` or `MIDNIGHT_NETWORK=undeployed` (a local test chain) changes it, and mainnet is refused. There is no built-in node: with nothing set, the script stops and says what is missing. `node scripts/escrow-self.mjs endpoints` shows where each address came from, by name and host only.
+   The three addresses can also come from an env file named by `ENDPOINTS_ENV`, under the names `NIGHTGATE_NODE_URL`, `NIGHTGATE_INDEXER_HTTP_URL` and `NIGHTGATE_INDEXER_WS_URL`. Only those three names are read from it.
+2. **Check without sending anything.** `node scripts/escrow-self.mjs balance` syncs the wallet and prints its test NIGHT, its DUST and whether the NIGHT is registered for DUST. The first sync on Preprod can take an hour or more; later ones start from the saved state.
+3. **Pot and tickets.** `POT_FILE` (default `deployment.self.json`) keeps the pot's address and deadlines; `PLAYERS_DIR` (default `.players-self`) keeps one ticket file per player. A ticket holds the player's secret: without it, that player can't reveal, claim or get a refund. `deploy` never overwrites a pot file.
+4. **Run a round**, from this repo's folder. Times look like `2027-01-15T20:00:00Z`:
    ```bash
    export POT_FILE=deployment.self-test.json
    node scripts/escrow-self.mjs deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>
@@ -82,19 +86,21 @@ Needs: the compiled contract (`npm run compile`), a proof server (default `127.0
    node scripts/escrow-self.mjs state                   # the pot's public ledger
    node scripts/escrow-self.mjs attach <address>        # write POT_FILE for an existing pot (checks the judge key)
    ```
-5. **Safe to repeat.** Every step reads the pot's state first. A step that is already done (already entered, settled, cancelled, revealed, paid) exits 0 and sends nothing (for example `this player is already paid`). Each run makes one try with a one-shot `author_submitExtrinsic`, and a lost socket is never resent: the script waits up to 90 s for the transaction on the indexer and then stops, so read the state before you retry.
-6. **Masked output.** `scripts/mask-stdio.mjs` is imported first by `escrow-self.mjs` and `pot-runner.mjs`. It masks the node's project id, access tokens, Midnight addresses and UUIDs in everything the process prints, including library log lines that would otherwise show the node URL. Every landed transaction prints one line: `TX <step> · hash <explorer hash> · id <ledger id> · block <n> · <status>`.
-7. **Two runtime copies.** If `npm install` leaves two copies of `@midnight-ntwrk/onchain-runtime-v3`, a circuit call fails with `expected instance of StateValue`. `scripts/pin-runtime.mjs` (loaded by the script) points every import at one copy; `NO_RUNTIME_PIN=1` turns that off.
+5. **Safe to repeat.** Every step reads the pot first. A step that is already done exits 0 and sends nothing (for example `this player is already paid`). Each run makes one try, and a transaction is never sent twice: if the answer gets lost, the script looks for it on the indexer and then stops, so read the state before you retry.
+6. **Masked output.** `scripts/mask-stdio.mjs` masks access tokens, Midnight addresses and UUIDs in everything the scripts print. Every landed transaction prints one line: `TX <step> · hash <explorer hash> · id <ledger id> · block <n> · <status>`.
 
-**One whole round: `scripts/pot-runner.mjs`.** It strings the steps together: deploy (or attach), wait for `closeTime`, read the race result from the fōmz board mirror, then `settle`, `reveal` and `claim` for a winner or `cancel` and `refund` for every local ticket. It works with either path:
+**One whole round: `scripts/pot-runner.mjs`.** It strings the steps together: deploy (or attach), wait for `closeTime`, read the race result from a file (`BOARD`, your copy of the race board's `latest.json`), then `settle`, `reveal` and `claim` for a winner, or `cancel` and `refund` for every local ticket.
 ```bash
+export BOARD=<your copy of latest.json>
 DRY=1 node scripts/pot-runner.mjs --path self --pot deployment.self-test.json     # prints every step, sends nothing
 node scripts/pot-runner.mjs --path self --pot deployment.self-test.json --deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>
 ```
-`--path ng` drives the NIGHTGATE scripts instead. The runner reads pot state before each step and treats a step that is done as success; if the outcome of a send is unknown, it polls state for 4 minutes before it tries again. It is a v1 draft: so far it has run as a dry run on this pot, not live.
+The runner reads the pot before each step and treats a step that is done as success. If it doesn't know what happened to a transaction, it reads the pot for 4 minutes before it tries again. It ran one round by itself on Preprod on November 1, 2026.
+
+**NIGHTGATE.** The first rounds had their fees sponsored by ODATANO's NIGHTGATE. Those scripts aren't on ledger 9 yet. They are kept in [ledger-8](ledger-8/) as a record; don't run them.
 
 ## Keys
-Nothing secret belongs in this repo. Seeds come from your own `.env`; the judge key and player keys are generated locally (mode 600) and ignored by `.gitignore`. Never commit `.players*/`, `.judge-key`, wallet state, or `deployment.json` (it carries NIGHTGATE job and session ids). `deployment.public.json` holds the public fields of the first round.
+Nothing secret belongs in this repo. Your wallet's seed stays in the file you name; the judge key and player keys are generated locally (mode 600) and ignored by `.gitignore`. Never commit `.players*/`, `.judge-key`, wallet state, or `deployment.json` (it carries NIGHTGATE job and session ids). `deployment.public.json` holds the public fields of the first round.
 
 ## Credits
 Fee sponsoring and the transaction tooling: **ODATANO's NIGHTGATE** ([@maxalexweber](https://x.com/maxalexweber)). Race results: **fōmz**'s pig race in Midnight City.

@@ -1,33 +1,37 @@
 {
   "name": "sworn-escrow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "An escrow pot on Midnight: sealed picks, a judge's result, winners claim their share. tNIGHT on Preprod.",
+  "description": "An escrow pot on Midnight: sealed picks, a judge's result, winners claim their share. Test NIGHT only.",
   "engines": {
-    "node": ">=22 <25"
+    "node": ">=22.15"
   },
   "scripts": {
-    "compile": "compact compile contracts/sworn-escrow.compact contracts/managed/sworn-escrow",
+    "compile": "compact compile +0.37.0 contracts/sworn-escrow.compact contracts/managed/sworn-escrow",
     "test": "node --test test/*.test.mjs",
-    "escrow": "node scripts/escrow.mjs"
+    "test:faults": "node test/faults.mjs",
+    "escrow": "node scripts/escrow-self.mjs"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.16.0",
-    "@midnight-ntwrk/midnight-js-contracts": "4.1.1",
-    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "4.1.1",
-    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "4.1.1",
-    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "4.1.1",
-    "@midnight-ntwrk/midnight-js-level-private-state-provider": "4.1.1",
-    "@midnight-ntwrk/midnight-js-network-id": "4.1.1",
-    "@midnight-ntwrk/midnight-js-protocol": "4.1.1",
-    "@midnight-ntwrk/midnight-js-types": "4.1.1",
-    "@midnight-ntwrk/midnight-js-utils": "4.1.1",
-    "@midnight-ntwrk/testkit-js": "4.1.1",
-    "@midnightntwrk/wallet-sdk": "1.2.0",
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/midnight-js-contracts": "6.0.0",
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-protocol": "6.0.0",
+    "@midnightntwrk/midnight-js-types": "6.0.0",
+    "@midnightntwrk/testkit-js": "6.0.0",
+    "@midnightntwrk/wallet-sdk": "2.0.1",
+    "@polkadot/api": "16.5.6",
     "pino": "10.3.1",
     "rxjs": "7.8.2",
     "ws": "8.21.0"
+  },
+  "overrides": {
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2"
   },
   "license": "MIT",
   "author": "Beobrand Halfhand",

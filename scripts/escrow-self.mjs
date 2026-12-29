@@ -1,24 +1,17 @@
-// sworn-escrow, SELF-FUNDED path (no NIGHTGATE): this wallet pays its own DUST fees. 2026-11-01.
-// A copy of scripts/escrow.mjs (10-28) with the changes it needs to work against the Blockfrost preprod node the way escrow-ng and the
-// notary do. escrow.mjs itself is unchanged.
-//   1. Endpoints come from the shell or halfhand-notary/.env (NIGHTGATE_NODE_URL / NIGHTGATE_INDEXER_*, see endpoints.mjs) and are never
-//      printed. There is no fallback to the public rpc.preprod.midnight.network node.
-//   2. One-shot submit: author_submitExtrinsic on a fresh socket, the method nightgate-tx submitFinalized uses. It replaces the wallet SDK's
-//      submitAndWatchExtrinsic subscription, which the node closed on every 10-28 deploy ("1000 Normal Closure"). The one-shot submit
-//      landed through that same node at 11:27 the same day. SUBMIT=sdk puts back the old path for comparison.
-//   3. One try per run. A submit refused before the pool frees its DUST note (wallet.revert) and the run stops. Wallet state is saved
-//      only after a sync and after a landed tx, so a retry is a fresh run from clean state. (On 10-28, in-run retries failed with
-//      "could not balance dust".)
-//   4. A lost socket is never resent. The indexer is probed for the tx identifier for 90 s; if it is still unknown, the run stops.
+// sworn-escrow, SELF-FUNDED: your own wallet pays its DUST fees and submits through the node you name. First version 2026-11-01;
+// moved to ledger 9 on 2026-12-29 (Compact 0.37.0, Midnight.js 6.0.0, wallet SDK 2.0.1).
+//   1. Endpoints come from the shell or an env file you name (endpoints.mjs) and are never printed. There is no built-in node.
+//   2. One-shot submit: author_submitExtrinsic on a fresh socket. (The wallet SDK's subscription was closed by the node on every
+//      10-28 deploy; see BUILD-LOG.md.)
+//   3. One try per run. A submit refused before the pool frees its DUST (wallet.revert) and the run stops. Wallet state is saved
+//      only after a sync and after a landed tx, so a retry is a fresh run from clean state.
+//   4. A lost socket is never resent. The indexer is asked for the transaction; if it is still unknown, the run stops.
 //      Read state before any retry.
 //   5. Each step reads pot state first. Already entered, settled, cancelled, revealed or paid means exit 0 and nothing is sent.
 //   6. Every landed tx is logged as one line: TX <step> · hash <64-hex explorer hash> · id <ledger identifier> · block <n> · <status>
-//   7. Pot file and players dir are separate from escrow.mjs and escrow-ng:
-//        POT_FILE    default deployment.self.json
-//        PLAYERS_DIR default .players-self
-//      deploy refuses to overwrite any existing file and refuses deployment.json.
-//   8. All output goes through mask-stdio.mjs. Library RPC-CORE lines print the node URL with its project_id.
-//   9. New modes: endpoints and balance. Both are read-only and send nothing.
+//   7. POT_FILE (default deployment.self.json) and PLAYERS_DIR (default .players-self) say where the pot and the tickets are kept.
+//      deploy never overwrites a file and refuses deployment.json (the October NIGHTGATE pot file).
+//   8. All output goes through mask-stdio.mjs.
 // Usage (from <repo>):
 //   node scripts/escrow-self.mjs endpoints        which variable each endpoint comes from (names + host only)
 //   node scripts/escrow-self.mjs balance          sync the fee wallet; print tNIGHT + DUST (raw) and DUST registration; send nothing
@@ -26,46 +19,40 @@
 //   POT_FILE=deployment.self-X.json node scripts/escrow-self.mjs attach <address>   write POT_FILE from on-chain state (never overwrites; checks the judge)
 //   POT_FILE=… node scripts/escrow-self.mjs state [address]
 //   POT_FILE=… node scripts/escrow-self.mjs enter <player> <racer> | settle <racer> | cancel | reveal <player> | claim <player> | refund <player>
-// Seed: DEPLOY_SEED_FILE (default ../sealed-race/.deploy-seed); wallet state: .wallet-state.json. This is the same wallet escrow.mjs used on
-// 10-28, not the NIGHTGATE wallet. Judge key: .judge-key (shared with escrow-ng). Proof server: MIDNIGHT_PROOF_SERVER (default 127.0.0.1:6300).
+// Wallet: DEPLOY_SEED_FILE (required, no default). Its synced state is saved in .wallet-state.<network>.json (600).
+// Network: MIDNIGHT_NETWORK = preprod (default), preview, or undeployed (a local test chain). Never mainnet.
+// Judge key: .judge-key (made here, 600). Proof server: MIDNIGHT_PROOF_SERVER (default http://127.0.0.1:6300).
 import './mask-stdio.mjs';
 import { WebSocket } from 'ws';
 globalThis.WebSocket = WebSocket;
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { inspect } from 'node:util';
 import pino from 'pino';
-import { runtimePin } from './pin-runtime.mjs';   // one onchain-runtime-v3 copy; every Midnight module below is loaded AFTER it (dynamic import)
-import { InMemoryPrivateStateProvider } from './mem-private-state.mjs';
-import { loadEndpoints } from './endpoints.mjs';
-const { HDWallet, Roles, WalletFacade, ShieldedWallet, DustWallet, UnshieldedWallet, createKeystore, PublicKey, NoOpTransactionHistoryStorage } = await import('@midnightntwrk/wallet-sdk');
-const ledgerV = await import('@midnight-ntwrk/midnight-js-protocol/ledger');
-const { unshieldedToken } = ledgerV;
-const { setNetworkId, getNetworkId } = await import('@midnight-ntwrk/midnight-js-network-id');
-const { CompiledContract } = await import('@midnight-ntwrk/midnight-js-protocol/compact-js');
-const { deployContract, submitCallTx } = await import('@midnight-ntwrk/midnight-js-contracts');
-const { indexerPublicDataProvider } = await import('@midnight-ntwrk/midnight-js-indexer-public-data-provider');
-const { httpClientProofProvider } = await import('@midnight-ntwrk/midnight-js-http-client-proof-provider');
-const { NodeZkConfigProvider } = await import('@midnight-ntwrk/midnight-js-node-zk-config-provider');
-const { MidnightWalletProvider } = await import('@midnight-ntwrk/testkit-js');
-const { Contract, ledger, pureCircuits, Phase } = await import('../contracts/managed/sworn-escrow/contract/index.js');
+import { WalletFacade, WalletSeeds, ShieldedWallet, DustWallet, UnshieldedWallet, createKeystore, PublicKey, InMemoryTransactionHistoryStorage, WalletEntrySchema, mergeWalletEntries } from '@midnightntwrk/wallet-sdk';
+import { Transaction, unshieldedToken } from '@midnightntwrk/midnight-js-protocol/v9';
+import { CompiledContract } from '@midnightntwrk/midnight-js-protocol/v9/compact-js';
+import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
+import { MidnightWalletProvider } from '@midnightntwrk/testkit-js';
+import { memoryPrivateState } from './mem-private-state.mjs';
+import { loadEndpoints, NETWORK } from './endpoints.mjs';
+import { publicData, readPot, C } from './read-pot.mjs';
+const { Contract, pureCircuits, Phase } = C;
 
-setNetworkId('preprod');
 const [mode = 'state', ...args] = process.argv.slice(2);
 const t0 = Date.now(); const log = (m) => console.log(`[${Math.round((Date.now() - t0) / 1000)}s] ${m}`);
-const SEED_FILE = process.env.DEPLOY_SEED_FILE ?? '../sealed-race/.deploy-seed';
-const STATE_FILE = '.wallet-state.json', ZK = new URL('../contracts/managed/sworn-escrow', import.meta.url).pathname;
+const SEED_FILE = process.env.DEPLOY_SEED_FILE;
+const STATE_FILE = `.wallet-state.${NETWORK}.json`, ZK = new URL('../contracts/managed/sworn-escrow', import.meta.url).pathname;
 const POT_FILE = process.env.POT_FILE ?? 'deployment.self.json';
 const PLAYERS = process.env.PLAYERS_DIR ?? '.players-self';
-const SUBMIT = process.env.SUBMIT === 'sdk' ? 'sdk' : 'oneshot';
 const EP = loadEndpoints();
 const secretFile = (f) => { if (!existsSync(f)) writeFileSync(f, randomBytes(32).toString('hex') + '\n', { mode: 0o600, flag: 'wx' }); return readFileSync(f, 'utf8').trim(); };
-// Private state is IN MEMORY (11-01, as nightgate-tx/escrow-ng): nothing on disk, no password. sworn-escrow keeps no private
-// state between calls (each call gets its sk from .judge-key or the ticket file); a deploy's maintenance signing key is not kept.
-// The 10:04 deploy failed on the level store's password rule (.ps-password = 64 hex, 2 classes); .ps-password-self is no longer used.
+// Private state is in memory (mem-private-state.mjs): nothing on disk, no password. A deploy's upgrade key is not kept.
 const env = {
-  walletNetworkId: 'preprod', networkId: 'preprod',
+  walletNetworkId: NETWORK, networkId: NETWORK,
   indexer: EP.indexer, indexerWS: EP.indexerWS, node: EP.nodeHttp, nodeWS: EP.node,
   proofServer: process.env.MIDNIGHT_PROOF_SERVER ?? 'http://127.0.0.1:6300', faucet: undefined,
 };
@@ -78,45 +65,45 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function needEndpoints() {
   if (EP.missing.length) throw new Error(`endpoints missing: ${EP.missing.join(', ')}\n  ${EP.describe().join('\n  ')}`);
-  if (EP.publicNode) log('WARNING: node is the public rpc.preprod.midnight.network (the node that closed every SDK submit on 10-28)');
 }
 
-// ---------- wallet (as escrow.mjs; state saved after sync, never after a failed submit) ----------
+// ---------- wallet (state saved after sync, never after a failed submit) ----------
 async function openWallet() {
   needEndpoints();
-  const hd = HDWallet.fromSeed(Buffer.from(readFileSync(SEED_FILE, 'utf8').trim(), 'hex'));
-  if (hd.type !== 'seedOk') throw new Error('invalid seed');
-  const k = hd.hdWallet.selectAccount(0).selectRoles([Roles.Zswap, Roles.NightExternal, Roles.Dust]).deriveKeysAt(0);
-  if (k.type !== 'keysDerived') throw new Error('key derivation failed'); hd.hdWallet.clear();
-  const zswap = ledgerV.ZswapSecretKeys.fromSeed(k.keys[Roles.Zswap]), dustSk = ledgerV.DustSecretKey.fromSeed(k.keys[Roles.Dust]);
-  const ks = createKeystore(k.keys[Roles.NightExternal], getNetworkId());
+  if (!SEED_FILE) throw new Error('set DEPLOY_SEED_FILE to your test wallet\'s seed file (64 hex characters)');
+  const master = readFileSync(SEED_FILE, 'utf8').trim();
+  if (!/^[0-9a-f]{64}$/i.test(master)) throw new Error('DEPLOY_SEED_FILE is not 64 hex characters');
+  const seeds = WalletSeeds.fromMasterSeed(new Uint8Array(Buffer.from(master, 'hex')));
+  const ks = createKeystore({ kind: 'schnorr', secret: seeds.unshielded }, NETWORK);
   const saved = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, 'utf8')) : null;
-  const configuration = { networkId: getNetworkId(), indexerClientConnection: { indexerHttpUrl: env.indexer, indexerWsUrl: env.indexerWS },
-    provingServerUrl: new URL(env.proofServer), relayURL: new URL(env.nodeWS), txHistoryStorage: new NoOpTransactionHistoryStorage(),
-    costParameters: { additionalFeeOverhead: 300_000_000_000_000n, feeBlocksMargin: 5 } };
+  const configuration = WalletFacade.resolveConfiguration({ networkId: NETWORK, indexerClientConnection: { indexerHttpUrl: env.indexer, indexerWsUrl: env.indexerWS },
+    provers: { v9: { kind: 'server', url: new URL(env.proofServer) } }, relayURL: new URL(env.nodeWS),
+    txHistoryStorage: new InMemoryTransactionHistoryStorage(WalletEntrySchema, mergeWalletEntries),
+    costParameters: { additionalFeeOverhead: 300_000_000_000_000n, feeBlocksMargin: 5 } });
   const wallet = await WalletFacade.init({ configuration,
-    shielded: (c) => saved ? ShieldedWallet(c).restore(saved.shielded) : ShieldedWallet(c).startWithSecretKeys(zswap),
+    shielded: (c) => saved ? ShieldedWallet(c).restore(saved.shielded) : ShieldedWallet(c).startWithSeed(seeds.shielded),
     unshielded: (c) => saved ? UnshieldedWallet(c).restore(saved.unshielded) : UnshieldedWallet(c).startWithPublicKey(PublicKey.fromKeyStore(ks)),
-    dust: (c) => saved ? DustWallet(c).restore(saved.dust) : DustWallet(c).startWithSecretKey(dustSk, ledgerV.LedgerParameters.initialParameters().dust) });
-  await wallet.start(zswap, dustSk);
+    dust: (c) => saved ? DustWallet(c).restore(saved.dust) : DustWallet(c).startWithSeed(seeds.dust) });
+  await wallet.start(seeds);
   for (const line of EP.describe()) log(line);
-  log(runtimePin);
   log(saved ? `wallet restored from saved state (${saved.savedAt ?? '?'}) — catching up…` : 'no saved state — full sync from genesis (about an hour the first time)…');
   const prog = (x) => { if (!x || typeof x !== 'object') return '?'; const a = x.appliedIndex ?? x.appliedId, t = x.highestRelevantWalletIndex ?? x.highestTransactionId ?? x.highestIndex; const done = typeof x.isStrictlyComplete === 'function' ? x.isStrictlyComplete() : false; return `${a ?? '?'}/${t ?? '?'}${done ? ' ✓' : ''}`; };
   let last = null; const sub = wallet.state().subscribe({ next: (x) => { last = x; }, error: (e) => log(`state stream error: ${inspect(e, { depth: 6 })}`) });
   const tick = setInterval(() => { if (!last) return log('… connecting (no wallet state yet)');
-    log(`… sync shielded ${prog(last.shielded?.state?.progress ?? last.shielded?.progress)} · unshielded ${prog(last.unshielded?.progress)} · dust ${prog(last.dust?.state?.progress ?? last.dust?.progress)} · isSynced ${last.isSynced}`); }, 30000);
+    log(`… sync shielded ${prog(last.shielded?.progress)} · unshielded ${prog(last.unshielded?.progress)} · dust ${prog(last.dust?.progress)} · isSynced ${last.isSynced}`); }, 30000);
   const s = await wallet.waitForSyncedState(); clearInterval(tick); sub.unsubscribe();
   log(`synced · tNIGHT(raw) ${s.unshielded.balances[unshieldedToken().raw] ?? 0n} · DUST(raw) ${s.dust.balance(new Date())}`);
-  const save = async () => { writeFileSync(STATE_FILE, JSON.stringify({ savedAt: new Date().toISOString(),
+  const save = async () => { writeFileSync(`${STATE_FILE}.tmp`, JSON.stringify({ savedAt: new Date().toISOString(),
     shielded: await wallet.shielded.serializeState(), unshielded: await wallet.unshielded.serializeState(), dust: await wallet.dust.serializeState() }), { mode: 0o600 });
+    renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
     log(`wallet state saved (${STATE_FILE}, 600)`); };
   await save();
-  return { wallet, zswap, dustSk, ks, save, synced: s };
+  return { wallet, seeds, ks, save, synced: s };
 }
 
 // ---------- submit: one shot, never resent blind ----------
-let lastId = null;
+// Midnight.js 6 wraps an error thrown by submitTx and drops its fields, so what happened to the send is kept here, not on the error.
+let lastId = null, left = false;   // left: the transaction may have reached the node
 async function probeLanded(identifier) {
   const query = `{ transactions(offset:{identifier:"${identifier}"}) { hash block { height } ... on RegularTransaction { identifiers transactionResult { status } } } }`;
   try {
@@ -128,10 +115,10 @@ async function probeLanded(identifier) {
 }
 async function waitLanded(identifier, ms) { const end = Date.now() + ms; for (;;) { const f = await probeLanded(identifier); if (f || Date.now() > end) return f; await sleep(6000); } }
 
-async function encodeExtrinsic(tx) {   // same as nightgate-tx submitFinalized: encode over HTTP (big bodies are fine there), submit over WS
+async function encodeExtrinsic(bytes) {   // encode over HTTP, submit over WS
   const { ApiPromise, HttpProvider } = await import('@polkadot/api');
   const api = await ApiPromise.create({ provider: new HttpProvider(env.node), noInitWarn: true });
-  try { return api.tx.midnight.sendMnTransaction('0x' + hex(tx.serialize())).toHex(); }
+  try { return api.tx.midnight.sendMnTransaction('0x' + hex(bytes)).toHex(); }
   finally { try { await api.disconnect(); } catch { /* best effort */ } }
 }
 function submitExtrinsic(extrinsicHex, timeoutMs = 30000) {
@@ -148,13 +135,14 @@ function submitExtrinsic(extrinsicHex, timeoutMs = 30000) {
     ws.onclose = (ev) => lost(`socket closed before the reply (${ev?.code ?? '?'})`);
   });
 }
-async function submitOnce(wallet, tx) {
-  const id = String(tx.identifiers().at(-1)); lastId = id;
-  if (SUBMIT === 'sdk') { log(`submitting ${id} via the wallet SDK (submitAndWatchExtrinsic: the 10-28 path)…`); return wallet.submitTransaction(tx); }
+async function submitOnce(wallet, bytes) {
+  const id = String(Transaction.deserialize('signature', 'proof', 'binding', bytes).identifiers().at(-1)); lastId = id; left = false;
+  const release = () => wallet.revert(wallet.adoptTransaction(bytes, 'Finalized'));
   let xt;
-  try { xt = await encodeExtrinsic(tx); }
-  catch (e) { try { await wallet.revert(tx); } catch { /* run stops, state not saved */ } throw new Error(`could not encode the extrinsic (nothing sent): ${e?.message ?? e}`); }
+  try { xt = await encodeExtrinsic(bytes); }
+  catch (e) { try { await release(); } catch { /* run stops, state not saved */ } throw new Error(`could not encode the extrinsic (nothing sent): ${e?.message ?? e}`); }
   log(`submitting ${id} (one-shot author_submitExtrinsic)…`);
+  left = true;
   try { await submitExtrinsic(xt); log('node took it into the pool; waiting for the indexer…'); return id; }
   catch (e) {
     const m = String(e?.message ?? e);
@@ -164,22 +152,33 @@ async function submitOnce(wallet, tx) {
       if (await waitLanded(id, 90000)) { log('it landed'); return id; }
       throw new Error(`submit outcome unknown for ${id}: it may still land. Run "state" before any retry; do not resend.`);
     }
-    try { await wallet.revert(tx); log('refused before the pool: DUST note released (wallet.revert); nothing spent'); } catch { log('refused before the pool; DUST release failed (state is not saved this run)'); }
+    left = false;
+    try { await release(); log('refused before the pool: DUST note released (wallet.revert); nothing spent'); } catch { log('refused before the pool; DUST release failed (state is not saved this run)'); }
     throw e;
   }
 }
 
+/** A call or deploy threw. Works out from the chain what happened, and never resends. Returns the landed record, or throws. */
+async function afterError(step, e) {
+  const failed = e?.name === 'TxFailedError' ? e.record : null;
+  if (failed) { txLine(step, failed); return { ...failed, applied: false }; }
+  if (!left || !lastId) throw e;   // nothing left this machine, or the node refused it
+  const f = await waitLanded(lastId, 120000);
+  if (!f) throw new Error(`${step}: outcome unknown for ${lastId}: it may still land. Run "state" before any retry; do not resend. (${e?.message ?? e})`);
+  const rec = { txHash: f.hash, blockHeight: f.height, status: f.status };
+  txLine(step, rec);
+  log(`(the run errored after sending, but the transaction is on chain: ${e?.message ?? e})`);
+  return { ...rec, applied: f.status === 'SUCCESS' };
+}
+
 async function providers(w) {
-  const logger = pino({ level: 'warn' });
-  const wp = await MidnightWalletProvider.withWallet(logger, env, w.wallet, w.zswap, w.dustSk, w.ks);
-  wp.submitTx = (tx) => submitOnce(w.wallet, tx);
-  const pub = indexerPublicDataProvider(env.indexer, env.indexerWS);
-  const watch = pub.watchForTxData.bind(pub);
-  pub.watchForTxData = (id) => Promise.race([watch(id), sleep(360000).then(() => { throw new Error(`${id} not on the indexer after 6 min: it may still land. Run "state" before any retry.`); })]);
+  const wp = await MidnightWalletProvider.withWallet(pino({ level: 'warn' }), env, w.wallet, w.seeds, w.ks);
+  wp.submitTx = (tx) => submitOnce(w.wallet, tx.serialize());
+  const pub = Object.create(publicData(EP)), watch = pub.watchForTxData;
+  pub.watchForTxData = (id) => Promise.race([watch.call(pub, id), sleep(360000).then(() => { throw new Error(`${id} not on the indexer after 6 min: it may still land. Run "state" before any retry.`); })]);
   const zk = new NodeZkConfigProvider(ZK);
-  return { wp, p: {
-    privateStateProvider: new InMemoryPrivateStateProvider(),
-    publicDataProvider: pub, zkConfigProvider: zk, proofProvider: httpClientProofProvider(env.proofServer, zk), walletProvider: wp, midnightProvider: wp } };
+  return { privateStateProvider: memoryPrivateState(), publicDataProvider: pub, zkConfigProvider: zk, proofProvider: httpClientProofProvider(env.proofServer, zk),
+    walletProvider: wp, midnightProvider: wp, config: { networkId: NETWORK, ttlSeconds: 3600 } };
 }
 const txLine = (step, d) => log(`TX ${step} · hash ${d?.txHash ?? '?'} · id ${lastId ?? d?.txId ?? '?'} · block ${d?.blockHeight ?? '?'} · ${d?.status ?? '?'}`);
 
@@ -195,9 +194,7 @@ const phaseName = (L) => Object.keys(Phase).find((k) => Phase[k] === L.phase);
 
 async function pubLedger(addr) {
   needEndpoints();
-  const cs = await indexerPublicDataProvider(env.indexer, env.indexerWS).queryContractState(addr);
-  if (!cs) throw new Error(`no contract at ${addr}`);
-  return ledger(cs.data);
+  return readPot(publicData(EP), addr);
 }
 async function showState(addr) {
   const L = await pubLedger(addr);
@@ -207,17 +204,16 @@ async function showState(addr) {
 }
 
 async function call(circuitId, who, sk, argsFor) {
-  const addr = addrOf(), w = await openWallet(), { p } = await providers(w);
-  p.privateStateProvider.setContractAddress(addr);
-  await p.privateStateProvider.set(who, { sk });
+  const addr = addrOf(), w = await openWallet(), p = await providers(w);
+  await p.privateStateProvider.forContract(addr).set(who, { sk });
   const args = typeof argsFor === 'function' ? argsFor(w) : argsFor;
-  log(`${circuitId} as ${who} — proving + submitting (one try, ${SUBMIT})…`);
+  log(`${circuitId} as ${who}: proving + submitting (one try)…`);
   try {
     const r = await submitCallTx(p, { compiledContract: compiled, contractAddress: addr, circuitId, privateStateId: who, args });
     txLine(circuitId, r.public);
-  } catch (e) {
-    if (e?.finalizedTxData) { txLine(circuitId, e.finalizedTxData); await w.save(); await w.wallet.stop(); throw new Error(`${circuitId} landed but the call was NOT applied (${e.finalizedTxData.status}): fee spent, pot unchanged`); }
-    throw e;   // nothing landed: wallet state not saved; the next run restores the pre-submit state
+  } catch (e) {   // nothing landed: afterError throws and the wallet state is not saved, so the next run starts from before the submit
+    const rec = await afterError(circuitId, e);
+    if (!rec.applied) { await w.save(); await w.wallet.stop(); throw new Error(`${circuitId} landed but the call was NOT applied (${rec.status}): fee spent, pot unchanged`); }
   }
   await w.save(); await w.wallet.stop(); await showState(addr);
 }
@@ -263,7 +259,7 @@ async function prePlayer(pl, step) {
 }
 
 try {
-  if (mode === 'endpoints') { for (const line of EP.describe()) log(line); if (EP.missing.length) { log(`missing: ${EP.missing.join(', ')}`); process.exitCode = 1; } else if (EP.publicNode) log('WARNING: public node'); }
+  if (mode === 'endpoints') { for (const line of EP.describe()) log(line); if (EP.missing.length) { log(`missing: ${EP.missing.join(', ')}`); process.exitCode = 1; } }
   else if (mode === 'balance') {
     const w = await openWallet();
     const coins = w.synced.unshielded.availableCoins ?? [];
@@ -277,20 +273,20 @@ try {
     const stake = BigInt(Math.round(Number(stakeNight) * 1e6));   // tNIGHT has 6 decimals
     const judgeSk = secretFile('.judge-key'), judgeId = pureCircuits.playerId(Buffer.from(judgeSk, 'hex'));
     const round = randomBytes(32);
-    const w = await openWallet(); const { p } = await providers(w);
+    const w = await openWallet(), p = await providers(w);
     log(`deploying · stake ${stakeNight} tNIGHT · close ${close} · settleBy ${settleBy} · claimFrom ${claimFrom} — proving takes a minute…`);
     let d;
     try {
       d = await deployContract(p, { compiledContract: compiled, privateStateId: 'deployer', initialPrivateState: { sk: randomBytes(32).toString('hex') },
         args: [round, judgeId, stake, toSec(close), toSec(settleBy), toSec(claimFrom)] });
-    } catch (e) {   // midnight-js stores private state only AFTER the deploy landed: a failure there must not lose the pot (10-04 PT, 11-01)
-      const landed = lastId ? await waitLanded(lastId, 60000) : null;
-      const dep = landed ? (await gql(`{ transactions(offset:{identifier:"${lastId}"}) { contractActions { __typename address } } }`))?.transactions?.[0]?.contractActions?.find((a) => a.__typename === 'ContractDeploy') : null;
-      if (!dep) throw e;
-      log(`deploy LANDED (${landed.status}, block ${landed.height}) but a step after landing failed: ${e?.message ?? e}`);
+    } catch (e) {   // a failure after the deploy landed must not lose the pot (it happened on 11-01)
+      const rec = await afterError('deploy', e);
       await w.save(); await w.wallet.stop();
+      if (!rec.applied) throw new Error(`the deploy landed but was NOT applied (${rec.status}): fee spent, no pot`);
+      const dep = (await gql(`{ transactions(offset:{identifier:"${lastId}"}) { contractActions { __typename address } } }`))?.transactions?.[0]?.contractActions?.find((x) => x.__typename === 'ContractDeploy');
+      if (!dep) throw new Error(`the deploy landed (${lastId}) but the indexer names no pot for it. Look it up before you deploy again.`);
       await writePotFile(dep.address, 'recoveredAt'); await showState(dep.address);
-      throw new Error(`pot is live and ${POT_FILE} was written; only the local post-deploy store failed (deployer private state + maintenance signing key, not needed for any pot step)`);
+      throw new Error(`the pot is live and ${POT_FILE} was written; only a step after landing failed: ${e?.message ?? e}`);
     }
     const pub = d.deployTxData.public, address = pub.contractAddress;
     txLine('deploy', pub);

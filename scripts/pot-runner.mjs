@@ -58,6 +58,7 @@ const argv = process.argv.slice(2);
 const opt = (n) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined; };
 const usage = (why) => { console.error(`${why}\nusage: node scripts/pot-runner.mjs --path self|ng --pot <file> [--deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>] [--race <id>] [--players a,b] [--players-dir <dir>] [--state-file <fixture>]`); process.exit(2); };
 const PATH = opt("path"); if (!["self", "ng"].includes(PATH)) usage("--path self|ng is required");
+if (PATH === "ng") usage("--path ng is not on ledger 9 yet: the NIGHTGATE scripts are still the October version. Use --path self. Nothing was sent.");
 if (!BOARD) usage("BOARD is required: the path to your copy of the race board's latest.json. Nothing was sent.");
 if (PATH === "ng" && !NOTARY) usage("--path ng needs NOTARY_DIR: the folder escrow-ng.mjs runs from. Nothing was sent.");
 const POT = resolve(ESC, opt("pot") ?? (PATH === "ng" ? "deployment.json" : "")); if (!opt("pot") && PATH === "self") usage("--pot <file> is required for --path self");
@@ -107,16 +108,13 @@ async function liveSource(address) {
   const { WebSocket } = await import("ws"); globalThis.WebSocket = WebSocket;
   const EP = (await import("./endpoints.mjs")).loadEndpoints();
   if (EP.missing.length) throw new Error(`endpoints missing: ${EP.missing.join(", ")}`);
-  const { setNetworkId } = await import("@midnight-ntwrk/midnight-js-network-id"); setNetworkId("preprod");
-  const { indexerPublicDataProvider } = await import("@midnight-ntwrk/midnight-js-indexer-public-data-provider");
-  const C = await import("../contracts/managed/sworn-escrow/contract/index.js");
-  const pub = indexerPublicDataProvider(EP.indexer, EP.indexerWS);
+  const { publicData, readPot, C } = await import("./read-pot.mjs");
+  const pub = publicData(EP);
   const hex = (u) => Buffer.from(u).toString("hex"), u8 = (h) => new Uint8Array(Buffer.from(h, "hex"));
   return {
     kind: "live", EP, C,
     async read() {
-      const cs = await pub.queryContractState(address); if (!cs) throw new Error(`no contract state at ${address.slice(0, 16)}…`);
-      const L = C.ledger(cs.data);
+      const L = await readPot(pub, address);
       return { address, phase: Object.keys(C.Phase).find((k) => C.Phase[k] === L.phase), stake: L.stake, entryCount: Number(L.entryCount), rightCount: Number(L.rightCount),
         winner: L.phase === C.Phase.settled ? hex(L.winner) : null,
         closeMs: Number(L.closeTime) * 1000, settleByMs: Number(L.settleBy) * 1000, claimFromMs: Number(L.claimFrom) * 1000,

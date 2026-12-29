@@ -4,11 +4,15 @@
  * (an env file you name; no default. Point it at the file your NIGHTGATE setup already uses for its node + indexer).
  * Only these three names are read from that file: NIGHTGATE_NODE_URL, NIGHTGATE_INDEXER_HTTP_URL, NIGHTGATE_INDEXER_WS_URL.
  * No seed, token or other value is read. Values are never printed: describe() gives the variable name and the host only.
- * There is no fallback to the public rpc.preprod.midnight.network node (the 10-28 node) or the public indexer (gone since 10-09).
+ * There is no built-in node or indexer: with nothing set, the scripts stop and say what is missing.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
+/** preprod (default), preview, or undeployed (a local test chain). Mainnet is refused: this is a test pot. */
+export const NETWORK = process.env.MIDNIGHT_NETWORK ?? "preprod";
+if (!["preprod", "preview", "undeployed"].includes(NETWORK)) throw new Error(`MIDNIGHT_NETWORK must be preprod, preview or undeployed, not ${NETWORK}`);
 
 const FILE = process.env.ENDPOINTS_ENV || null;   // 12-07: no default path (it named a private repo's .env in a public one)
 const FROM_FILE = ["NIGHTGATE_NODE_URL", "NIGHTGATE_INDEXER_HTTP_URL", "NIGHTGATE_INDEXER_WS_URL"];
@@ -49,7 +53,6 @@ export function loadEndpoints() {
   return {
     node: node.value, nodeHttp: node.value && /^wss?:/.test(node.value) ? httpFor(node.value) : null,
     indexer: indexer.value, indexerWS: indexerWS.value, missing,
-    publicNode: !!node.value && /rpc\.[a-z]+\.midnight\.network/.test(node.value),
     describe: () => [
       `node      ${node.src} · host ${node.value ? host(node) : "—"}`,
       `indexer   ${indexer.src} · host ${indexer.value ? host(indexer) : "—"}`,
