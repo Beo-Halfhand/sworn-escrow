@@ -11,7 +11,7 @@ Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick
 **Status:** test NIGHT only. Not audited. Not for real funds.
 
 - **October and November 2026:** the first version ran on Midnight Preprod on October 28, October 30 and November 1, on ledger 8. In the first full round two test players took part, and the winner pulled 20 tNIGHT. [BUILD-LOG.md](BUILD-LOG.md) has the transactions.
-- **December 29, 2026:** moved to ledger 9 (Compact 0.37.0, Midnight.js 6.0.0). The contract's rules are the same; only its language version changed. Two whole rounds ran on a local test chain with the versions Preprod uses. **This version hasn't run on Preprod yet.**
+- **December 29, 2026:** moved to ledger 9 (Compact 0.37.0, Midnight.js 6.0.0). The contract's rules are the same; only its language version changed. Three whole rounds ran on a local test chain with the versions Preprod uses. **This version hasn't run on Preprod yet.**
 
 For builders, the general patterns are written up as skills in [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills): [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage) for a contract that holds other people's funds next to an operator key, and [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) for proving a count or total of sealed values without showing them.
 

@@ -96,3 +96,25 @@ Pot `a5a95bb3b0bee4013b99f90f66d1801cb61d22bb3e744a8af7f41ed473b47031`, stake 1 
 - **Receipts, checked from the indexer** (`pot-receipts`, read-only, 3:07 PM): 1 deploy, 2 enter, 1 settle, 2 refund, all applied; no failed calls in the scanned windows. The pot's NIGHT balance went 0 → 1 → 2 → 2 → 1 → 0. **2 tNIGHT in, 2 out.** The hashes and blocks above are the indexer's; the deploy and enters landed before the runner started (11:15–11:25 AM).
 
 — Beobrand Halfhand | 2026-11-01
+
+## 2026-12-29 — Moved to ledger 9
+The October build (Compact 0.31.1, Midnight.js 4.1.1) can't be deployed any more: Midnight's networks run ledger 9 since November. This version is built with Compact 0.37.0 (language 0.29.0), Compact runtime 0.22.0, Midnight.js 6.0.0, wallet SDK 2.0.1 and proof server 9.0.2, the versions in Midnight's support matrix on this day.
+
+- **Contract:** only the language version line changed. All six circuits have new verifier keys, so a pot from October can't be played with this build.
+- **Tests:** the 11 from October, moved to the new runtime, and 9 new ones: 20/20. `npm run test:faults` plants 45 faults in the contract, one at a time; the tests catch all 45. October's 11 tests alone would have missed more than ten of them.
+- **Scripts:** `escrow-self.mjs` and `pot-runner.mjs` are moved. The NIGHTGATE scripts are not: they are in `ledger-8/` as a record.
+- **Found by an outside review and fixed:** the runner read the tickets only once, at its start, so players who entered while it waited were not paid out. A deploy now prints the pot's address before it writes the file.
+- **Found on the test chain and fixed:** when a winner's reveal came too late, the runner only warned and ended with exit 0. Now it ends with `MISSED WIN` and exit 1.
+
+### Three rounds on a local test chain (node 2.1.300, indexer 4.4.200, proof server 9.0.2, real proofs)
+| Round | What happened | Result |
+|---|---|---|
+| A, by hand, 10 test NIGHT | 2 entries, settle, reveal, claim | the winner pulled 20. Refused: a result before close, a claim before `claimFrom`, a loser's reveal, claim and refund. Repeated steps sent nothing |
+| B, the runner alone, 1 test NIGHT | race called off | cancel, then both stakes back |
+| C, the runner alone, 3 test NIGHT | race with a winner | settle, reveal, claim: the winner pulled 6 |
+
+In B and C the runner made the pot itself and both players entered while it waited. In a first try at C the time between the result and `claimFrom` was too short: nobody was revealed, and both players got their stake back. That is how the exit 0 was found; C ran again after the fix, A and B ran just before it.
+
+That chain is gone, so there are no hashes to look up. **This version hasn't run on Preprod yet.**
+
+— Beobrand Halfhand | 2026-12-29
