@@ -27,6 +27,7 @@ const FAULTS = [
   drop('settle', 'assert(blockTimeLt(settleBy), "too late to settle");'),
   drop('cancel', 'assert(disclose(playerId(secretKey())) == judge, "judge only");'),
   drop('cancel', 'assert(phase == Phase.open, "already settled or cancelled");'),
+  swap('cancel', 'only before close', 'assert(phase == Phase.open,', 'assert(phase == Phase.open && blockTimeLt(closeTime),'),
   drop('reveal', 'assert(phase == Phase.settled, "not settled");'),
   drop('reveal', 'assert(blockTimeLt(claimFrom), "reveal window closed");'),
   drop('reveal', 'assert(entries.member(me), "no entry");'),
@@ -75,10 +76,11 @@ async function judge(source, i) {
   const t = await run(process.execPath, ['--test', '--test-reporter=tap', 'test/sworn-escrow.test.mjs'], { MANAGED: relative(join(ROOT, 'test'), dir) });
   const failed = [...t.text.matchAll(/^not ok \d+ - (.+)$/gm)].map((m) => m[1]), passed = (t.text.match(/^ok \d+ - /gm) ?? []).length;
   if (t.code === 0 && !failed.length && passed) return { verdict: 'ALIVE' };
-  if (failed.length && failed.length + passed >= 19) return { verdict: 'caught', why: failed[0] };   // a test file that can't load is no catch
+  if (failed.length && failed.length + passed >= 20) return { verdict: 'caught', why: failed[0] };   // a test file that can't load is no catch
   return { verdict: 'BROKEN', why: t.text.trim().split('\n').slice(-3).join(' ') };
 }
 
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { rmSync(WORK, { recursive: true, force: true }); process.exit(130); });
 let bad = 0;
 try {
   const base = await judge(SRC, 'unchanged');

@@ -1,16 +1,16 @@
 # sworn-escrow
 
-![Midnight](https://img.shields.io/badge/Midnight-ledger_9-1b2546) ![Compact](https://img.shields.io/badge/Compact-0.37.0-3d4f8a) ![tests](https://img.shields.io/badge/tests-19%2F19-1f7a4d) ![status](https://img.shields.io/badge/status-v0_test_NIGHT_only-f0b347) ![license](https://img.shields.io/badge/license-MIT-56607a)
+![Midnight](https://img.shields.io/badge/Midnight-ledger_9-1b2546) ![Compact](https://img.shields.io/badge/Compact-0.37.0-3d4f8a) ![tests](https://img.shields.io/badge/tests-20%2F20-1f7a4d) ![status](https://img.shields.io/badge/status-v0_test_NIGHT_only-f0b347) ![license](https://img.shields.io/badge/license-MIT-56607a)
 
 A test pot on Midnight. The contract holds the stakes and pays only players. You trust the judge for the result.
 
-Each pot is deployed with one upgrade key. Whoever has that key can change the contract's rules and take what a pot holds. The script makes the key, keeps it in memory only and never shows it, but nobody can check that from outside. Our October and November pots were made the same way: we can't show that their keys were destroyed. None of those keys was ever used, and all those pots are finished and empty.
+Each pot is deployed with one upgrade key. Whoever has that key can change the contract's rules and take what a pot holds. The script makes the key, keeps it in memory only and never shows it, but nobody can check that from outside. For our October and November pots we can't show that the keys were destroyed either. None of those keys was ever used, and all those pots are finished and empty.
 
 Players stake a fixed amount of NIGHT (test NIGHT on preprod) with a sealed pick. The contract itself holds the pot. After the race, a judge posts the winning pick; winners reveal and pull their share. If no result arrives in time, everyone pulls their own stake back.
 
 **Status:** test NIGHT only. Not audited. Not for real funds.
 
-- **October and November 2026:** the first version ran on Midnight Preprod on October 28, October 30 and November 1, on ledger 8. In the first full round two test players took part, and the winner pulled 20 tNIGHT. [BUILD-LOG.md](BUILD-LOG.md) has every transaction.
+- **October and November 2026:** the first version ran on Midnight Preprod on October 28, October 30 and November 1, on ledger 8. In the first full round two test players took part, and the winner pulled 20 tNIGHT. [BUILD-LOG.md](BUILD-LOG.md) has the transactions.
 - **December 29, 2026:** moved to ledger 9 (Compact 0.37.0, Midnight.js 6.0.0). The contract's rules are the same; only its language version changed. Two whole rounds ran on a local test chain with the versions Preprod uses. **This version hasn't run on Preprod yet.**
 
 For builders, the general patterns are written up as skills in [halfhand-skills](https://github.com/Beo-Halfhand/halfhand-skills): [capped-cage](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/capped-cage) for a contract that holds other people's funds next to an operator key, and [sealed-count-proof](https://github.com/Beo-Halfhand/halfhand-skills/tree/main/skills/sealed-count-proof) for proving a count or total of sealed values without showing them.
@@ -51,9 +51,9 @@ You need Node 22.15 or newer and the Compact compiler **0.37.0**. This installs 
 compact update --no-set-default 0.37.0
 npm ci && npm run compile && npm test
 ```
-19 tests run every circuit in the Compact simulator, with no network: a full round, sealed picks, double and late entries, only the judge can settle (not even the deployer), one decision per round, settle windows, cancel refunds, a judge that never posts, nobody revealing, a revealed winner blocking refunds, bad reveals and early claims, who gets paid, and rounding.
+20 tests run every circuit in the Compact simulator, with no network: a full round, sealed picks, double and late entries, only the judge can settle (not even the deployer), one decision per round, settle windows, cancel refunds, a judge that never posts, nobody revealing, a revealed winner blocking refunds, bad reveals and early claims, who gets paid, and rounding.
 
-`npm run test:faults` checks the tests themselves. It takes one rule out of the contract at a time (44 faults) and runs the tests against each; every fault has to make a test fail. It takes under a minute.
+`npm run test:faults` checks the tests themselves. It takes out or bends one rule of the contract at a time (45 faults) and runs the tests against each; every fault has to make a test fail. It takes under a minute.
 
 | | |
 |---|---|
@@ -68,11 +68,13 @@ Check Midnight's [support matrix](https://docs.midnight.network/relnotes/support
 
 `scripts/escrow-self.mjs` runs a round step by step. Your own wallet pays the fees in DUST and submits through the node you name.
 
-You need the compiled contract (`npm run compile`), a proof server 9.0.2, a file with your **test** wallet's seed (64 hex characters) that holds test NIGHT registered for DUST, and a node and an indexer. Midnight switched off its own open node and indexer for Preprod on October 9, 2026; its [guide](https://docs.midnight.network/guides/networks-and-environments) says who runs them now (you need a token). Preview still has open ones.
+You need the compiled contract (`npm run compile`), a proof server 9.0.2, a file with your **test** wallet's seed (64 hex characters) that holds test NIGHT registered for DUST, and a node and an indexer. Midnight retired its own open node and indexer for Preprod on October 9, 2026; its [guide](https://docs.midnight.network/guides/networks-and-environments) says who runs them now (you need a token). Preview still has open ones.
+
+No script here registers NIGHT for DUST; do that once in your wallet, as in Midnight's [guide](https://docs.midnight.network/guides/acquire-tokens). If you registered before November 9, 2026, do it again: the move to ledger 9 cleared the old registrations on Preprod.
 
 1. **Say where things are.** Set `MIDNIGHT_NODE_WS` (`wss://…`), `MIDNIGHT_INDEXER` (`https://…`), `MIDNIGHT_INDEXER_WS` (`wss://…`) and `DEPLOY_SEED_FILE` in the shell. The proof server is `http://127.0.0.1:6300` unless `MIDNIGHT_PROOF_SERVER` says otherwise. The network is Preprod; `MIDNIGHT_NETWORK=preview` or `MIDNIGHT_NETWORK=undeployed` (a local test chain) changes it, and mainnet is refused. There is no built-in node: with nothing set, the script stops and says what is missing. `node scripts/escrow-self.mjs endpoints` shows where each address came from, by name and host only.
    The three addresses can also come from an env file named by `ENDPOINTS_ENV`, under the names `NIGHTGATE_NODE_URL`, `NIGHTGATE_INDEXER_HTTP_URL` and `NIGHTGATE_INDEXER_WS_URL`. Only those three names are read from it.
-2. **Check without sending anything.** `node scripts/escrow-self.mjs balance` syncs the wallet and prints its test NIGHT, its DUST and whether the NIGHT is registered for DUST. The first sync on Preprod can take an hour or more; later ones start from the saved state.
+2. **Check without sending anything.** `node scripts/escrow-self.mjs balance` syncs the wallet and prints its test NIGHT, its DUST and whether the NIGHT is registered for DUST. The first sync on Preprod can take an hour or more; later ones start from the saved state (`.wallet-state.<network>.json`). Delete that file when you change to another wallet or start your local chain anew.
 3. **Pot and tickets.** `POT_FILE` (default `deployment.self.json`) keeps the pot's address and deadlines; `PLAYERS_DIR` (default `.players-self`) keeps one ticket file per player. A ticket holds the player's secret: without it, that player can't reveal, claim or get a refund. `deploy` never overwrites a pot file.
 4. **Run a round**, from this repo's folder. Times look like `2027-01-15T20:00:00Z`:
    ```bash
@@ -89,7 +91,7 @@ You need the compiled contract (`npm run compile`), a proof server 9.0.2, a file
 5. **Safe to repeat.** Every step reads the pot first. A step that is already done exits 0 and sends nothing (for example `this player is already paid`). Each run makes one try, and a transaction is never sent twice: if the answer gets lost, the script looks for it on the indexer and then stops, so read the state before you retry.
 6. **Masked output.** `scripts/mask-stdio.mjs` masks access tokens, Midnight addresses and UUIDs in everything the scripts print. Every landed transaction prints one line: `TX <step> · hash <explorer hash> · id <ledger id> · block <n> · <status>`.
 
-**One whole round: `scripts/pot-runner.mjs`.** It strings the steps together: deploy (or attach), wait for `closeTime`, read the race result from a file (`BOARD`, your copy of the race board's `latest.json`), then `settle`, `reveal` and `claim` for a winner, or `cancel` and `refund` for every local ticket.
+**One whole round: `scripts/pot-runner.mjs`.** It strings the steps together: deploy (or attach), wait for `closeTime`, read the race result from a file (`BOARD`, your copy of the race board's `latest.json`), then `settle`, `reveal` and `claim` for a winner, or `cancel` and `refund` for every local ticket. Players enter with `escrow-self.mjs enter` while the runner waits for `closeTime`.
 ```bash
 export BOARD=<your copy of latest.json>
 DRY=1 node scripts/pot-runner.mjs --path self --pot deployment.self-test.json     # prints every step, sends nothing

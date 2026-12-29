@@ -17,7 +17,7 @@
  *     The run log goes to logs/pot-runner-<UTC>.log (gitignored).
  *
  * Usage (from this repo's folder)
- *   node scripts/pot-runner.mjs --path self|ng --pot <file> [--deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>]
+ *   node scripts/pot-runner.mjs --path self --pot <file> [--deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>]
  *                               [--race <raceId>] [--players a,b] [--players-dir <dir>]
  *   DRY=1 …                                prints every step and sends nothing: no child process runs, waits are skipped
  *                                          (simulated clock). It still reads live pot state from the indexer.
@@ -25,7 +25,8 @@
  *                                          NOW=<ISO> sets the simulated start time.
  *
  * --path self  scripts/escrow-self.mjs in this repo (own wallet pays DUST). POT_FILE=<pot>, PLAYERS_DIR (default .players-self).
- * --path ng    escrow-ng.mjs in NOTARY_REFS_DIR, run from NOTARY_DIR (NIGHTGATE sponsors; enter/claim self-funded there).
+ * --path ng    refused for now: the NIGHTGATE scripts (ledger-8/) aren't on ledger 9 yet. How it worked in October:
+ *              escrow-ng.mjs in NOTARY_REFS_DIR, run from NOTARY_DIR (NIGHTGATE sponsors; enter/claim self-funded there).
  *              NOTARY_DIR is required for --path ng (no default); NOTARY_REFS_DIR defaults to its references/ folder.
  *              escrow-ng only knows deployment.json and .players-ng, so --pot must be deployment.json.
  *              An ng deploy (deploy-escrow-nightgate.mjs) writes deployment.json, so the runner refuses it while that file exists.
@@ -56,8 +57,8 @@ const CHILD_TIMEOUT_MIN = Number(process.env.CHILD_TIMEOUT_MIN ?? 30);
 
 const argv = process.argv.slice(2);
 const opt = (n) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined; };
-const usage = (why) => { console.error(`${why}\nusage: node scripts/pot-runner.mjs --path self|ng --pot <file> [--deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>] [--race <id>] [--players a,b] [--players-dir <dir>] [--state-file <fixture>]`); process.exit(2); };
-const PATH = opt("path"); if (!["self", "ng"].includes(PATH)) usage("--path self|ng is required");
+const usage = (why) => { console.error(`${why}\nusage: node scripts/pot-runner.mjs --path self --pot <file> [--deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>] [--race <id>] [--players a,b] [--players-dir <dir>] [--state-file <fixture>]`); process.exit(2); };
+const PATH = opt("path"); if (!["self", "ng"].includes(PATH)) usage("--path self is required");
 if (PATH === "ng") usage("--path ng is not on ledger 9 yet: the NIGHTGATE scripts are still the October version. Use --path self. Nothing was sent.");
 if (!BOARD) usage("BOARD is required: the path to your copy of the race board's latest.json. Nothing was sent.");
 if (PATH === "ng" && !NOTARY) usage("--path ng needs NOTARY_DIR: the folder escrow-ng.mjs runs from. Nothing was sent.");
@@ -255,16 +256,23 @@ async function main() {
   let S = await src.read();
   log(`pot ${String(S.address).slice(0, 16)}… · phase ${S.phase} · stake ${raw(S.stake)} tNIGHT · entries ${S.entryCount} · revealed ${S.rightCount}`);
   log(`  close ${pt(S.closeMs)} · settleBy ${pt(S.settleByMs)} · claimFrom ${pt(S.claimFromMs)}`);
-  const players = (src.kind === "fixture" ? src.players : src.players()).filter((p) => !ONLY || ONLY.includes(p.name));
-  for (const p of players) log(`  ticket ${p.name} · pick ${p.racer} · player ${p.id.slice(0, 8)}… · ${S.entered(p.id) ? "entered" : "NOT entered (skipped)"}`);
-  const tickets = players.filter((p) => S.entered(p.id));
-  if (!players.length) log(`  no local tickets for this pot in ${short(PDIR)}`);
+  const readTickets = (S) => {
+    const players = (src.kind === "fixture" ? src.players : src.players()).filter((p) => !ONLY || ONLY.includes(p.name));
+    for (const p of players) log(`  ticket ${p.name} · pick ${p.racer} · player ${p.id.slice(0, 8)}… · ${S.entered(p.id) ? "entered" : "NOT entered (skipped)"}`);
+    if (!players.length) log(`  no local tickets for this pot in ${short(PDIR)}`);
+    return players.filter((p) => S.entered(p.id));
+  };
+  readTickets(S);
 
   // 2. entries close (the contract closes them by itself at closeTime; nothing to send)
   await waitUntil(S.closeMs + MARGIN_MS, "entries close; settle needs block time ≥ close");
 
-  // 3 + 4. result → settle or cancel
+  // Players enter while the runner waits, so the tickets that count are read here: after close nobody can join any more.
   S = await src.read();
+  log("entries are closed. Tickets in this pot:");
+  const tickets = readTickets(S);
+
+  // 3 + 4. result → settle or cancel
   if (S.phase === "open") {
     const v = await verdict(S);
     if (v.kind === "winner") {

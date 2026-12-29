@@ -28,6 +28,7 @@ globalThis.WebSocket = WebSocket;
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
+import { dirname } from 'node:path';
 import { inspect } from 'node:util';
 import pino from 'pino';
 import { WalletFacade, WalletSeeds, ShieldedWallet, DustWallet, UnshieldedWallet, createKeystore, PublicKey, InMemoryTransactionHistoryStorage, WalletEntrySchema, mergeWalletEntries } from '@midnightntwrk/wallet-sdk';
@@ -164,7 +165,9 @@ async function afterError(step, e) {
   if (failed) { txLine(step, failed); return { ...failed, applied: false }; }
   if (!left || !lastId) throw e;   // nothing left this machine, or the node refused it
   const f = await waitLanded(lastId, 120000);
-  if (!f) throw new Error(`${step}: outcome unknown for ${lastId}: it may still land. Run "state" before any retry; do not resend. (${e?.message ?? e})`);
+  if (!f) throw new Error(step === 'deploy'
+    ? `deploy: outcome unknown for ${lastId}: it may still land. Do NOT deploy again before you have looked this id up on the indexer or an explorer. If it landed: attach <address>. (${e?.message ?? e})`
+    : `${step}: outcome unknown for ${lastId}: it may still land. Run "state" before any retry; do not resend. (${e?.message ?? e})`);
   const rec = { txHash: f.hash, blockHeight: f.height, status: f.status };
   txLine(step, rec);
   log(`(the run errored after sending, but the transaction is on chain: ${e?.message ?? e})`);
@@ -184,7 +187,7 @@ const txLine = (step, d) => log(`TX ${step} · hash ${d?.txHash ?? '?'} · id ${
 
 // ---------- pot ----------
 // NFC first (11-01): the board's "fōmz" is precomposed (U+014D); a decomposed o + U+0304 typed in a shell would hash differently.
-// For ASCII names, and for NFC input, this is byte-identical to escrow.mjs / escrow-ng.
+// For ASCII names, and for NFC input, this gives the same bytes as the October scripts.
 const racer = (name) => new Uint8Array(createHash('sha256').update(`sworn-escrow:racer:v0:${String(name).normalize('NFC').trim().toLowerCase()}`).digest());
 const addrOf = () => { if (!existsSync(POT_FILE)) throw new Error(`no pot file ${POT_FILE} (set POT_FILE)`); return JSON.parse(readFileSync(POT_FILE, 'utf8')).address; };
 const playerFile = (n) => `${PLAYERS}/${String(n).replace(/[^a-z0-9_-]/gi, '')}.json`;
@@ -236,7 +239,7 @@ async function writePotFile(address, how) {
   const iso = (s) => new Date(Number(s) * 1000).toISOString().replace('.000Z', 'Z');
   writeFileSync(POT_FILE, JSON.stringify({ address, txHash: tx?.hash ?? null, txId: tx?.id ?? lastId ?? null, round: hex(L.round), judgeId,
     stakeRaw: String(L.stake), close: iso(L.closeTime), settleBy: iso(L.settleBy), claimFrom: iso(L.claimFrom), via: 'self', [how]: new Date().toISOString() }, null, 1) + '\n', { flag: 'wx', mode: 0o644 });
-  if (tx) log(`TX deploy · hash ${tx.hash} · id ${tx.id ?? '?'} · block ${tx.block} · ${tx.status}`);
+  if (tx && how === 'attachedAt') log(`TX deploy · hash ${tx.hash} · id ${tx.id ?? '?'} · block ${tx.block} · ${tx.status}`);
   log(`${how === 'attachedAt' ? 'ATTACHED' : 'RECOVERED'} ${address} · judge = our .judge-key ✓ · saved ${POT_FILE}`);
 }
 
@@ -270,6 +273,7 @@ try {
     if (!claimFrom) throw new Error('usage: POT_FILE=deployment.<name>.json deploy <stakeNight> <closeISO> <settleByISO> <claimFromISO>');
     if (/(^|\/)deployment\.json$/.test(POT_FILE)) throw new Error('POT_FILE=deployment.json is the NIGHTGATE pot file — pick a new name');
     if (existsSync(POT_FILE)) throw new Error(`${POT_FILE} exists — pick a new name (deploy never overwrites)`);
+    if (!existsSync(dirname(POT_FILE))) throw new Error(`the folder for ${POT_FILE} doesn't exist. Nothing was sent`);
     const stake = BigInt(Math.round(Number(stakeNight) * 1e6));   // tNIGHT has 6 decimals
     const judgeSk = secretFile('.judge-key'), judgeId = pureCircuits.playerId(Buffer.from(judgeSk, 'hex'));
     const round = randomBytes(32);
@@ -285,14 +289,16 @@ try {
       if (!rec.applied) throw new Error(`the deploy landed but was NOT applied (${rec.status}): fee spent, no pot`);
       const dep = (await gql(`{ transactions(offset:{identifier:"${lastId}"}) { contractActions { __typename address } } }`))?.transactions?.[0]?.contractActions?.find((x) => x.__typename === 'ContractDeploy');
       if (!dep) throw new Error(`the deploy landed (${lastId}) but the indexer names no pot for it. Look it up before you deploy again.`);
+      log(`THE POT IS AT ${dep.address}`);
       await writePotFile(dep.address, 'recoveredAt'); await showState(dep.address);
       throw new Error(`the pot is live and ${POT_FILE} was written; only a step after landing failed: ${e?.message ?? e}`);
     }
     const pub = d.deployTxData.public, address = pub.contractAddress;
     txLine('deploy', pub);
+    log(`THE POT IS AT ${address}`);   // before the file is written: a full disk must not lose the address
     writeFileSync(POT_FILE, JSON.stringify({ address, txHash: pub.txHash ?? null, txId: lastId ?? pub.txId ?? null, round: hex(round), judgeId: hex(judgeId),
       stakeRaw: String(stake), close, settleBy, claimFrom, via: 'self', deployedAt: new Date().toISOString() }, null, 1) + '\n', { flag: 'wx' });
-    log(`DEPLOYED ${address} · saved ${POT_FILE}`);
+    log(`saved ${POT_FILE}`);
     await w.save(); await w.wallet.stop();
     await showState(address);
   } else if (mode === 'enter') {

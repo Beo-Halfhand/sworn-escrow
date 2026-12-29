@@ -157,6 +157,12 @@ test('the judge decides once: no cancel after a result, no second result', async
   assert.deepEqual(r.state().winner, X);
 });
 
+test('the judge can still cancel after close, as long as there is no result', async () => {
+  const r = await newPot(); const a = player(X); await enter(r, a);
+  r.at(CLOSE + 60); r.as(r.judge); await r.call('cancel');
+  assert.equal(r.state().phase, Phase.cancelled); r.as(a); await r.call('refund');
+});
+
 test('one reveal per player, and only a player can reveal', async () => {
   const r = await newPot(); const a = player(X); await enter(r, a);
   r.at(CLOSE); r.as(r.judge); await r.call('settle', X);
