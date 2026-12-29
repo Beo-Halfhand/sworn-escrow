@@ -109,7 +109,7 @@ The October build (Compact 0.31.1, Midnight.js 4.1.1) can't be deployed any more
 ### Three rounds on a local test chain (node 2.1.300, indexer 4.4.200, proof server 9.0.2, real proofs)
 | Round | What happened | Result |
 |---|---|---|
-| A, by hand, 10 test NIGHT | 2 entries, settle, reveal, claim | the winner pulled 20. Refused: a result before close, a claim before `claimFrom`, a loser's reveal, claim and refund. Repeated steps sent nothing |
+| A, by hand, 10 test NIGHT | 2 entries, settle, reveal, claim | the winner pulled 20. Refused before sending: a result before close, a claim before `claimFrom`, a loser's reveal, claim and refund. Repeated steps sent nothing |
 | B, the runner alone, 1 test NIGHT | race called off | cancel, then both stakes back |
 | C, the runner alone, 3 test NIGHT | race with a winner | settle, reveal, claim: the winner pulled 6 |
 

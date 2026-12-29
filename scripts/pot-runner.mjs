@@ -302,7 +302,7 @@ async function main() {
       const share = (S.stake * BigInt(S.entryCount)) / BigInt(S.rightCount);
       log(`claims: share = ${S.stake} × ${S.entryCount} ÷ ${S.rightCount} = ${share} raw (${raw(share)} tNIGHT)`);
       for (const p of tickets.filter((p) => S.revealed(p.id))) await step(src, { label: `claim ${p.name}`, c: cmd("claim", p.name), effect: { kind: "claim", id: p.id }, isDone: (s) => s.paid(p.id) });
-      const losers = tickets.filter((p) => !S.revealed(p.id)); if (losers.length) log(`no payout (not on the winner): ${losers.map((p) => p.name).join(", ")}`);
+      const losers = tickets.filter((p) => !S.revealed(p.id) && !missed.includes(p)); if (losers.length) log(`no payout (not on the winner): ${losers.map((p) => p.name).join(", ")}`);
     } else await refundAll("nobody revealed the winner; refunds open at claimFrom");
   } else {
     await waitUntil(S.settleByMs + MARGIN_MS, "never settled; refunds open at settleBy");
