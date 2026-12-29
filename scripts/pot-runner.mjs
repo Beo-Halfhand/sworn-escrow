@@ -287,15 +287,17 @@ async function main() {
 
   // 5. payouts
   S = await src.read();
+  let missed = [];   // winners among the local tickets whose reveal came too late
   const refundAll = async (why) => { log(`refunds: ${why}`); for (const p of tickets) await step(src, { label: `refund ${p.name}`, c: cmd("refund", p.name), effect: { kind: "refund", id: p.id }, isDone: (s) => s.paid(p.id) }); };
   if (S.phase === "cancelled") await refundAll("pot cancelled; every ticket gets its stake back");
   else if (S.phase === "settled") {
     const mine = tickets.filter((p) => racerHex(p.racer) === S.winner);
     log(`settled · local tickets on the winner: ${mine.map((p) => p.name).join(", ") || "none"}`);
     if (clock.now() < S.claimFromMs - 120_000) for (const p of mine) await step(src, { label: `reveal ${p.name}`, c: cmd("reveal", p.name), effect: { kind: "reveal", id: p.id }, isDone: (s) => s.revealed(p.id) });
-    else if (mine.some((p) => !S.revealed(p.id))) log("WARNING: reveal window (until claimFrom) is closed for unrevealed local winners");
+    else if (mine.some((p) => !S.revealed(p.id))) log("WARNING: less than 2 minutes to claimFrom, too late to reveal a local winner");
     await waitUntil(S.claimFromMs + MARGIN_MS, "claims and refunds open at claimFrom");
     S = await src.read();
+    missed = mine.filter((p) => !S.revealed(p.id));
     if (S.rightCount > 0) {
       const share = (S.stake * BigInt(S.entryCount)) / BigInt(S.rightCount);
       log(`claims: share = ${S.stake} × ${S.entryCount} ÷ ${S.rightCount} = ${share} raw (${raw(share)} tNIGHT)`);
@@ -312,5 +314,6 @@ async function main() {
   log(`END · phase ${S.phase} · entries ${S.entryCount} · revealed ${S.rightCount} · local tickets paid ${tickets.filter((p) => S.paid(p.id)).length}/${tickets.length}`);
   for (const r of receipts) log(`  ${r.label.padEnd(22)} ${r.result}${r.hash || r.id ? ` · hash ${r.hash ?? "?"} · id ${r.id ?? "?"} · block ${r.block ?? "?"}` : ""}`);
   log(`run log: ${short(RUNLOG)}`);
+  if (missed.length) throw new Error(`MISSED WIN: ${missed.map((p) => p.name).join(", ")} picked the winner but the ticket was not revealed in time`);
 }
 main().then(() => process.exit(0)).catch((e) => { log(`STOPPED: ${e?.message ?? e}`); for (const r of receipts) log(`  ${r.label.padEnd(22)} ${r.result}`); process.exit(1); });

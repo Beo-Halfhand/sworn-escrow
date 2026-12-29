@@ -178,7 +178,7 @@ async function providers(w) {
   const wp = await MidnightWalletProvider.withWallet(pino({ level: 'warn' }), env, w.wallet, w.seeds, w.ks);
   wp.submitTx = (tx) => submitOnce(w.wallet, tx.serialize());
   const pub = Object.create(publicData(EP)), watch = pub.watchForTxData;
-  pub.watchForTxData = (id) => Promise.race([watch.call(pub, id), sleep(360000).then(() => { throw new Error(`${id} not on the indexer after 6 min: it may still land. Run "state" before any retry.`); })]);
+  pub.watchForTxData = (id) => Promise.race([watch.call(pub, id), sleep(360000).then(() => { throw new Error(`${id} not on the indexer after 6 min: it may still land`); })]);
   const zk = new NodeZkConfigProvider(ZK);
   return { privateStateProvider: memoryPrivateState(), publicDataProvider: pub, zkConfigProvider: zk, proofProvider: httpClientProofProvider(env.proofServer, zk),
     walletProvider: wp, midnightProvider: wp, config: { networkId: NETWORK, ttlSeconds: 3600 } };
